@@ -114,13 +114,12 @@ AGENT_MAX_STEPS = _i("RAG_AGENT_MAX_STEPS", 12)           # max tool-call turns
 AGENT_NUM_CTX = _i("RAG_AGENT_NUM_CTX", NUM_CTX)          # context window for agent chat
 AGENT_GREP_MAX = _i("RAG_AGENT_GREP_MAX", 40)            # default grep hit cap
 AGENT_READ_LIMIT = _i("RAG_AGENT_READ_LIMIT", 400)        # default read_file line window
-# Tool protocol: react (fenced ```action {json}``` text protocol) | native
-# (OpenAI tool-calling schema) | auto (try native, fall back to react). Default
-# is `react`: plain user/assistant turns that every OpenAI-compatible endpoint —
-# including Ollama's /v1 — handles cleanly, without the tool_call_id bookkeeping
-# native tool-calling needs. Set RAG_AGENT_TOOL_BACKEND=native if your endpoint
-# supports OpenAI tool-calling well and you prefer it.
-AGENT_TOOL_BACKEND = os.environ.get("RAG_AGENT_TOOL_BACKEND") or "react"  # react|native|auto
+# Tool protocol: native (OpenAI tool-calling schema) | react (fenced ```action
+# {json}``` text protocol) | auto (try native, fall back to react). Default is
+# `native`: structured tool_calls channel keeps JSON out of delta.content, so
+# the frontend never sees raw action JSON.  Switch to react only for endpoints
+# (e.g. plain Ollama without tool-call support) that do not handle tool_choice.
+AGENT_TOOL_BACKEND = os.environ.get("RAG_AGENT_TOOL_BACKEND") or "native"  # native|react|auto
 # Agent model calls can run long (the final-answer generation streams hundreds of
 # words). Use a generous, agent-only timeout so a slow generation never trips the
 # shared 120s client timeout. Applies to the dedicated client in rag/agent_qa.py.

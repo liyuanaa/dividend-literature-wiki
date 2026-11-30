@@ -400,15 +400,21 @@ def _run_loop(query: str) -> Iterator[dict]:
                     fn = tc.function
                     name = fn.name
                     args = _coerce_args(fn.arguments)
+                    # Carry the real tool_call_id from the assistant turn so DeepSeek's
+                    # API can correlate tool results to calls (it validates the id).
+                    tc_id = getattr(tc, "id", None) or name
                     if name == "write_answer":
                         # sentinel: model is ready to answer. Honour it only after it has
                         # actually read something; otherwise nudge it to gather evidence.
                         if read_paths:
                             ready = True
                             messages.append({"role": "tool", "name": name,
+                                             "tool_call_id": tc_id,
                                              "content": "Acknowledged — now write the full final answer."})
                         else:
-                            messages.append({"role": "tool", "name": name, "content": (
+                            messages.append({"role": "tool", "name": name,
+                                             "tool_call_id": tc_id,
+                                             "content": (
                                 "You have not read any sources yet. Use read_file/grep to "
                                 "gather evidence FIRST, then call write_answer.")})
                         continue
@@ -419,7 +425,8 @@ def _run_loop(query: str) -> Iterator[dict]:
                     yield {"type": "status", "text": prefix + label, "label": label}
                     if not skipped and name == "read_file" and not obs.startswith("ERROR"):
                         _record_read(args.get("path"), read_paths, seen_paths)
-                    messages.append({"role": "tool", "name": name, "content": obs})
+                    messages.append({"role": "tool", "name": name,
+                                     "tool_call_id": tc_id, "content": obs})
                 if ready:
                     # stream the final answer LIVE (single generation, no tools)
                     yield {"type": "status", "text": "✍ Research done — generating the answer…",
@@ -517,6 +524,7 @@ def _run_loop(query: str) -> Iterator[dict]:
     for part in _chat(
         messages, model=C.GEN_MODEL, stream=True,
         temperature=0.2, num_ctx=C.AGENT_NUM_CTX,
+        tool_choice="none",
     ):
         piece = part.get("message", {}).get("content", "") or ""
         if piece:
@@ -562,6 +570,7 @@ def _restream_final(messages: list[dict], already: str) -> Iterator[str]:
     for part in _chat(
         msgs, model=C.GEN_MODEL, stream=True,
         temperature=0.2, num_ctx=C.AGENT_NUM_CTX,
+        tool_choice="none",
     ):
         piece = part.get("message", {}).get("content", "") or ""
         if piece:
@@ -575,10 +584,14 @@ def _chunk_text(text: str, size: int = 24) -> Iterator[str]:
 
 
 def _chat_content_stream(msgs: list[dict]) -> Iterator[str]:
-    """Stream just the assistant content of a tool-free chat call, piece by piece."""
+    """Stream just the assistant content of a tool-free chat call, piece by piece.
+    tool_choice='none' structurally prevents the model from emitting tool calls in
+    what must be a prose-only generation — critical for DeepSeek-flash which can
+    re-emit raw JSON action blocks even when no tools schema is passed."""
     for part in _chat(
         msgs, model=C.GEN_MODEL, stream=True,
         temperature=0.2, num_ctx=C.AGENT_NUM_CTX,
+        tool_choice="none",
     ):
         piece = part.get("message", {}).get("content", "") or ""
         if piece:

@@ -12,8 +12,8 @@ different base_url + api_key + model. There is no provider switch.
 
 The rest of the backend uses one stable entry point:
 
-* ``chat(messages, *, model=None, tools=None, stream=False, num_ctx=None,
-        temperature=0.2, num_predict=None, timeout=None)``
+* ``chat(messages, *, model=None, tools=None, tool_choice=None, stream=False,
+        num_ctx=None, temperature=0.2, num_predict=None, timeout=None)``
 
 ``chat`` returns ollama-style objects that support BOTH mapping access
 (``resp["message"]["content"]``) and attribute access (``resp.message.content`` /
@@ -72,7 +72,7 @@ class _OpenAIProvider:
             timeout=C.AGENT_TIMEOUT,
         )
 
-    def chat(self, messages, *, model=None, tools=None, stream=False,
+    def chat(self, messages, *, model=None, tools=None, tool_choice=None, stream=False,
              num_ctx=None, temperature=0.2, num_predict=None, timeout=None):
         # num_ctx has no analogue in the OpenAI chat protocol → accepted, ignored.
         kwargs: dict[str, Any] = dict(
@@ -85,6 +85,8 @@ class _OpenAIProvider:
             kwargs["max_tokens"] = num_predict
         if tools is not None:
             kwargs["tools"] = tools                   # already an OpenAI tool schema
+        if tool_choice is not None:
+            kwargs["tool_choice"] = tool_choice
         resp = self._client.chat.completions.create(**kwargs)
         if stream:
             return _openai_stream(resp)
@@ -96,7 +98,8 @@ def _to_openai_messages(messages: Iterable[dict]) -> list[dict]:
 
     system/user/assistant turns are identical across both protocols. Ollama tool
     results use role ``tool`` with a ``name`` field; OpenAI also wants a
-    ``tool_call_id`` — we map best-effort so the agentic transcript keeps flowing."""
+    ``tool_call_id`` — we prefer the explicit key set by the native loop, falling
+    back to ``name`` so the agentic transcript keeps flowing even on legacy entries."""
     out: list[dict] = []
     for m in messages:
         role = m.get("role")
@@ -154,11 +157,12 @@ def get_provider() -> _OpenAIProvider:
     return _provider
 
 
-def chat(messages, *, model=None, tools=None, stream=False, num_ctx=None,
-         temperature=0.2, num_predict=None, timeout=None):
+def chat(messages, *, model=None, tools=None, tool_choice=None, stream=False,
+         num_ctx=None, temperature=0.2, num_predict=None, timeout=None):
     """Chat completion on the generation endpoint. Returns an ollama-style
     response (non-stream) or an iterator of ollama-style chunks (stream=True)."""
     return get_provider().chat(
-        messages, model=model, tools=tools, stream=stream, num_ctx=num_ctx,
+        messages, model=model, tools=tools, tool_choice=tool_choice,
+        stream=stream, num_ctx=num_ctx,
         temperature=temperature, num_predict=num_predict, timeout=timeout,
     )
