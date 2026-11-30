@@ -122,6 +122,8 @@ def _openai_to_ollama(resp) -> _AttrDict:
     tool_calls = []
     for tc in (getattr(omsg, "tool_calls", None) or []):
         tool_calls.append(_AttrDict({
+            "id": getattr(tc, "id", None) or "",
+            "type": "function",
             "function": _AttrDict({
                 "name": tc.function.name,
                 "arguments": tc.function.arguments,   # JSON string; _coerce_args handles it
